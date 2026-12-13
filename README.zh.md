@@ -34,7 +34,7 @@ kind: "package-bundle"
 ```powershell
 node scripts/build.mjs
 pnpm pack
-dsh plugin --profile desktop add "D:\Projects\deepseek-harness\plugins\dsh-browser\dsh-browser-0.5.1.tgz"
+dsh plugin --profile desktop add "D:\Projects\deepseek-harness\plugins\dsh-browser\dsh-browser-0.6.0.tgz"
 ```
 
 在 profile 的 `cordis.patch.yml` 中把 `dsh-browser-model` 行设为 `disabled: true`，即可在不卸载的前提下关闭全部工具。
@@ -104,7 +104,8 @@ dsh plugin --profile desktop add "D:\Projects\deepseek-harness\plugins\dsh-brows
 <a id="已知限制"></a>
 ## 已知限制
 
-- **是否加载由运行时版本决定**：manifest 声明 `@deepseek-ai/dsh-*` 的 peer 区间；运行时不满足时，该行会在组合装载前被判定不兼容并禁用，因此工具会直接消失，而不是调用时才失败。声明的区间覆盖 `0.2.x`；`0.3.0` 运行时会重新判定兼容性。
+ - **是否加载由运行时版本决定**：manifest 声明 `engines.dsh`，且只要该字段存在就**只由它裁决**；运行时版本落在区间外时，该行会在组合装载前被判定不兼容并禁用，因此工具会直接消失，而不是调用时才失败。声明区间为 `>=0.3.0-rc.1 <0.4.0`，已针对 `0.3.0-rc.1` 验证；`@deepseek-ai/dsh-*` 的 peer 区间只是给读不懂 `engines.dsh` 的旧运行时描述同一条线。
+ - **工具不受执行主机影响**：每个工具都声明了 `host: independent`，因为它驱动的浏览器活在本机桌面端——即使会话指向远端执行主机，仍然操作本机这个浏览器，而不是以不支持该主机失败。
 - **仅限桌面端**：客户端从 `window.dshDesktop.browser` 桥推出自身能力，并在注册时上报；当所有正在轮询的 GUI 都不具备该能力时，Host 会**立即**以 `browser/desktop-required` 拒绝命令，而不是等一个根本服务不了的客户端。真正的绑定点是内置 Browser 在桌面端渲染的 Electron `<webview>` 元素——浏览器页面渲染的是 `<iframe>`，没有可驱动的对象。
 - **原生对话框被抑制**：桌面外壳强制 `disableDialogs`，因此 `window.alert`、`confirm`、`prompt` 被替换为注入的 shim。shim 会记录对话框并套用当前页面策略；shim 安装之前抛出的对话框以及 `beforeunload` 无法捕获。因此 `browser_handleDialog` 改变的是**后续**对话框的答案，并会说明此前那次调用已经收到旧答案。
 - **跨域 iframe 不可达**：同源 iframe 可以通过 `frames` 链下钻；跨域会以 `browser/frame-cross-origin` 失败。
@@ -122,12 +123,13 @@ dsh plugin --profile desktop add "D:\Projects\deepseek-harness\plugins\dsh-brows
 ## 开发
 
 ```powershell
+npm install                  # 校验所依据的那一版 DSH
 node scripts/typecheck.mjs   # 两个编译面
 node --import tsx/esm --test tests/*.spec.ts
 node scripts/build.mjs
 node scripts/check-artifact.mjs
 ```
 
-类型检查通过 `tsconfig.paths.json` 使用相邻 checkout 的已构建声明；测试与产物检查通过本目录的 `node_modules` 联接解析真实包。
+类型检查与测试都从本目录的 `node_modules` 解析**已发布的** `@deepseek-ai/*` 包，因此 `npm install` 装到的就是被校验过的那一版 DSH：`package.json` 精确钉在 `0.3.0-rc.1` 正是为了这个。
 
 不发布 `./invariant` 伴生模块：Host 拥有命令结算，渲染进程拥有页面状态，两者都没有维护对方状态的第二份权威投影。

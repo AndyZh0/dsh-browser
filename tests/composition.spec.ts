@@ -5,6 +5,11 @@
  * The stub services below reproduce the contracts the plugin consumes, including
  * the Connection channel registry's own access to the CALLING context's
  * `webServer` — the relation that makes that service a required injection.
+ * The root registry is a stub too: from 0.3 on, `ctx.tools` routes every lookup
+ * to the root a composition selects through `ctx.tools.setRoot()`.
+ * `sessionProjections` is a stub for the same reason: 0.3's `SystemPrompt`
+ * awaits it at startup, and the only method it reaches in an assembly without a
+ * Session is the admission handle's `stateOf`.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -12,6 +17,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolRegistry } from '@deepseek-ai/dsh-tools'
 import { apply, Config, inject, name } from '../src/index.ts'
 
 const BROWSER_TOOL_NAMES = [
@@ -34,6 +40,48 @@ interface Harness {
   readonly routes: string[]
   readonly channels: string[]
   dispose(): Promise<void>
+  /** Unload only the plugin under test, leaving the services it injects mounted. */
+  disposePlugin(): Promise<void>
+}
+
+/**
+ * A minimal root tool registry: the 0.3 route a composition selects with
+ * `ctx.tools.setRoot()`, which every lookup then goes through. It keeps its own
+ * registrations and consults each included source, so the real `ToolsService`
+ * routes exactly as it does with the shipped native root mounted.
+ */
+class StubToolRoot implements ToolRegistry {
+  private readonly own = new Map<string, ToolDefinition>()
+  private readonly sources: Array<Pick<ToolRegistry, 'get' | 'getAll'>> = []
+
+  register(tool: ToolDefinition): () => void {
+    if (this.own.has(tool.name)) throw new Error('duplicate tool ' + tool.name)
+    this.own.set(tool.name, tool)
+    return () => { this.own.delete(tool.name) }
+  }
+
+  include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void {
+    this.sources.push(registry)
+    return () => {
+      const index = this.sources.indexOf(registry)
+      if (index >= 0) this.sources.splice(index, 1)
+    }
+  }
+
+  get(name: string): ToolDefinition | undefined {
+    for (let index = this.sources.length - 1; index >= 0; index -= 1) {
+      const found = this.sources[index]?.get(name)
+      if (found !== undefined) return found
+    }
+    return this.own.get(name)
+  }
+
+  getAll(): readonly ToolDefinition[] {
+    const merged = new Map<string, ToolDefinition>()
+    for (const source of this.sources) for (const tool of source.getAll()) merged.set(tool.name, tool)
+    for (const [toolName, tool] of this.own) merged.set(toolName, tool)
+    return [...merged.values()]
+  }
 }
 
 async function bootPlugin(): Promise<Harness> {
@@ -67,24 +115,32 @@ async function bootPlugin(): Promise<Harness> {
     resolve(): { mode: string } { return { mode: 'workspace-write' } }
   }
 
+  class StubSessionProjections extends Service {
+    constructor(owner: Context) { super(owner, 'sessionProjections') }
+    async register(): Promise<{ stateOf(): undefined }> { return { stateOf: () => undefined } }
+  }
+
+  new StubSessionProjections(ctx)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  ctx.tools.setRoot(new StubToolRoot())
   new StubConnection(ctx)
   new StubAttachments(ctx)
   new StubSandboxPolicy(ctx)
-  await ctx.plugin({ name, inject, Config, apply }, {})
+  const pluginFiber = await ctx.plugin({ name, inject, Config, apply }, {})
   return {
     ctx,
     routes,
     channels,
     dispose: async () => { await ctx.fiber.dispose() },
+    disposePlugin: async () => { await pluginFiber.dispose() },
   }
 }
 
 test('the host plugin registers all twelve browser tools', async () => {
   const harness = await bootPlugin()
   try {
-    const registered = harness.ctx.tools.schemas().map(schema => schema.name)
+    const registered = harness.ctx.tools.getAll().map(entry => entry.name)
     for (const toolName of BROWSER_TOOL_NAMES) {
       assert.ok(registered.includes(toolName), toolName + ' is not registered; got ' + registered.join(', '))
     }
@@ -125,7 +181,10 @@ test('the browser routes register on the shared API channel', async () => {
 test('disposing the plugin fiber removes its contributions', async () => {
   const harness = await bootPlugin()
   const registry = harness.ctx.tools
-  assert.equal(registry.schemas().length, BROWSER_TOOL_NAMES.length)
+  assert.equal(registry.getAll().length, BROWSER_TOOL_NAMES.length)
+  // Only the plugin unloads here: the root registry it routes through stays
+  // selected, so an empty listing is the plugin's own contributions leaving.
+  await harness.disposePlugin()
+  assert.deepEqual(registry.getAll(), [])
   await harness.dispose()
-  assert.deepEqual(registry.schemas(), [])
 })

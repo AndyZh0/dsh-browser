@@ -1,14 +1,13 @@
-/** Typecheck the Host and Client faces against the adjacent checkout's built declarations. */
+/** Typecheck the Host and Client faces against the installed DSH declarations. */
 import { spawn } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-const root = resolve('../..')
-const tsc = resolve(root, 'node_modules/typescript/bin/tsc')
+const tsc = resolve('node_modules/typescript/bin/tsc')
 try {
   await access(tsc)
 } catch (error) {
-  throw new Error('Build the adjacent DSH checkout before typechecking: ' + tsc, { cause: error })
+  throw new Error('Install dependencies before typechecking: ' + tsc, { cause: error })
 }
 
 for (const face of ['host', 'client']) {
