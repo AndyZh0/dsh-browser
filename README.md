@@ -151,7 +151,7 @@ Results append after the existing conversation prefix. Re-reading a page adds a 
 
 <a id="known-limitations-and-deferred-work"></a>
 
- - **The running DSH version decides whether the row loads.** The manifest declares `engines.dsh`, and that field decides alone: a row whose range rejects the running version is denied (disabled) before the composition mounts, so the tools disappear instead of failing at call time. The declared range is `>=0.3.0-rc.1 <0.4.0`, verified against `0.3.0-rc.1`; the `@deepseek-ai/dsh-*` peer ranges name the same train for a runtime too old to read `engines.dsh`.
+ - **The running DSH version decides whether the row loads.** The manifest declares `engines.dsh`, and that field decides alone: a row whose range rejects the running version is denied (disabled) before the composition mounts, so the tools disappear instead of failing at call time. The declared range is `>=0.3.0-rc.1 <0.5.0-0`, verified against `0.4.0-rc.2`; the `-0` upper bound keeps prereleases of the next minor out, since DSH matches with `includePrerelease`; the `@deepseek-ai/dsh-*` peer ranges name the same train for a runtime too old to read `engines.dsh`.
  - **The tools ignore the execution host.** Every tool declares `host: independent`, because the browser it drives lives in the local desktop application: a Session pointed at a remote execution host still reaches this browser instead of failing as an unsupported host.
 - **Desktop only.** The client derives its capability from the `window.dshDesktop.browser` bridge and announces it when it registers; while every polling GUI lacks it, the Host refuses a command at once with `browser/desktop-required` rather than waiting for a client that cannot serve it. The pin itself is the Electron `<webview>` element the built-in Browser renders on Desktop — a browser page renders an `<iframe>` instead, so there is nothing to drive.
 - **Native dialogs are suppressed.** The desktop shell forces `disableDialogs`, so `window.alert`, `confirm`, and `prompt` are replaced by an injected shim. The shim records the dialog and applies the current page policy; a dialog raised before the shim installs, and `beforeunload`, cannot be captured. `browser_handleDialog` therefore changes how the page answers **subsequent** dialogs, and reports that the earlier call already received the previous answer.
@@ -177,6 +177,6 @@ node scripts/build.mjs
 node scripts/check-artifact.mjs
 ```
 
-The typecheck and the tests both resolve the published `@deepseek-ai/*` packages from this directory's `node_modules`, so `npm install` is what fixes the DSH release they validate: `package.json` pins `0.3.0-rc.1` for exactly that reason.
+The typecheck and the tests both resolve the published `@deepseek-ai/*` packages from this directory's `node_modules`, so `npm install` is what fixes the DSH release they validate: `package.json` pins `0.4.0-rc.2` for exactly that reason.
 
 No `./invariant` companion is published: the Host owns command settlement and the renderer owns page state, and neither maintains a second authoritative projection of the other.
